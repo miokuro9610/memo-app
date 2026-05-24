@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>メモ</title>
+  <style>
+    /* ---- tokens ---- */
+    :root {
+      --ivory:   #FAFAEB;
+      --mint:    #AAD7CD;
+      --scarlet: #F02300;
+      --ink:     #1a1a1a;
+      --ink-sub: #888;
+      --card-bg: #fff;
+      --border:  #e8e4d0;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans",
+                   "Hiragino Kaku Gothic ProN", sans-serif;
+      background: var(--ivory);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    /* ---- header ---- */
+    header {
+      background: var(--ivory);
+      border-bottom: 2px solid var(--mint);
+      padding: 18px 24px 14px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    header .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--scarlet);
+      flex-shrink: 0;
+    }
+
+    header h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    /* ---- layout ---- */
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 28px 16px;
+    }
+
+    /* ---- input area ---- */
+    .input-area {
+      background: var(--card-bg);
+      border-radius: 14px;
+      padding: 16px;
+      border: 1.5px solid var(--border);
+      margin-bottom: 36px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    textarea {
+      flex: 1;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 15px;
+      font-family: inherit;
+      resize: none;
+      outline: none;
+      line-height: 1.6;
+      min-height: 44px;
+      max-height: 200px;
+      background: var(--ivory);
+      color: var(--ink);
+      transition: border-color 0.15s;
+    }
+
+    textarea:focus {
+      border-color: var(--mint);
+      background: #fff;
+    }
+
+    textarea::placeholder { color: #bbb; }
+
+    button.add-btn {
+      background: var(--scarlet);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0 20px;
+      font-size: 14px;
+      font-family: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      height: 44px;
+      letter-spacing: 0.04em;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+
+    button.add-btn:hover  { opacity: 0.88; }
+    button.add-btn:active { transform: scale(0.97); }
+
+    /* ---- date group ---- */
+    .date-group { margin-bottom: 28px; }
+
+    .date-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ink);
+      background: var(--mint);
+      border-radius: 6px;
+      padding: 3px 10px;
+      margin-bottom: 10px;
+    }
+
+    /* ---- day textarea ---- */
+    .day-textarea {
+      width: 100%;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+      font-family: inherit;
+      line-height: 1.75;
+      background: var(--card-bg);
+      color: var(--ink);
+      resize: none;
+      outline: none;
+      cursor: text;
+      overflow: hidden;
+    }
+
+    /* ---- empty state ---- */
+    .empty-state {
+      text-align: center;
+      color: #bbb;
+      font-size: 14px;
+      padding: 64px 0;
+      line-height: 2;
+    }
+
+    .empty-state .bar {
+      width: 40px;
+      height: 4px;
+      background: var(--mint);
+      border-radius: 2px;
+      margin: 0 auto 20px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="dot"></span>
+  <h1>メモ</h1>
+</header>
+
+<div class="container">
+  <div class="input-area">
+    <div class="input-row">
+      <textarea id="memoInput" placeholder="メモを入力…" rows="1"></textarea>
+      <button class="add-btn" id="addBtn">追加</button>
+    </div>
+  </div>
+
+  <div id="memoContainer"></div>
+</div>
+
+<script>
+  const STORAGE_KEY = 'memos_v1';
+
+  function loadMemos() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+    catch { return []; }
+  }
+
+  function saveMemos(memos) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(memos));
+  }
+
+  function toDateStr(d) {
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+
+  function formatDate(dateStr) {
+    const today     = toDateStr(new Date());
+    const yesterday = toDateStr(new Date(Date.now() - 86400000));
+    if (dateStr === today)     return '今日';
+    if (dateStr === yesterday) return '昨日';
+    const d = new Date(dateStr + 'T00:00:00');
+    return d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function render() {
+    const memos = loadMemos();
+    const container = document.getElementById('memoContainer');
+
+    if (memos.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="bar"></div>
+          <div>まだメモがありません</div>
+          <div>上のフォームから追加してみましょう</div>
+        </div>`;
+      return;
+    }
+
+    const grouped = {};
+    for (const m of memos) {
+      (grouped[m.date] = grouped[m.date] || []).push(m);
+    }
+
+    const sortedDates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+
+    container.innerHTML = sortedDates.map(date => {
+      const combined = grouped[date].map(m => m.text).join('\n');
+      return `
+        <div class="date-group">
+          <div class="date-label">${formatDate(date)}</div>
+          <textarea class="day-textarea" readonly>${escapeHtml(combined)}</textarea>
+        </div>`;
+    }).join('');
+
+    container.querySelectorAll('.day-textarea').forEach(ta => {
+      ta.style.height = 'auto';
+      ta.style.height = ta.scrollHeight + 'px';
+    });
+  }
+
+  function addMemo() {
+    const input = document.getElementById('memoInput');
+    const text = input.value.trim();
+    if (!text) return;
+
+    const now = new Date();
+    const memos = loadMemos();
+    memos.push({ id: String(now.getTime()), date: toDateStr(now), text, createdAt: now.toISOString() });
+    saveMemos(memos);
+
+    input.value = '';
+    input.style.height = 'auto';
+    render();
+  }
+
+  document.getElementById('addBtn').addEventListener('click', addMemo);
+
+  document.getElementById('memoInput').addEventListener('input', function () {
+    this.style.height = 'auto';
+    this.style.height = Math.min(this.scrollHeight, 200) + 'px';
+  });
+
+  render();
+</script>
+</body>
+</html>
