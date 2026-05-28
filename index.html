@@ -5,579 +5,704 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>メモ</title>
   <style>
-    /* ---- tokens ---- */
     :root {
       --ivory:   #FAFAEB;
       --mint:    #AAD7CD;
       --scarlet: #F02300;
       --ink:     #1a1a1a;
-      --ink-sub: #888;
+      --ink-sub: #777;
       --card-bg: #fff;
       --border:  #e8e4d0;
     }
-
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans",
-                   "Hiragino Kaku Gothic ProN", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
       background: var(--ivory);
       color: var(--ink);
       min-height: 100vh;
     }
 
-    /* ---- header ---- */
+    /* ---- sticky top (header + settings panel) ---- */
+    .sticky-top { position: sticky; top: 0; z-index: 30; }
+
     header {
       background: var(--ivory);
       border-bottom: 2px solid var(--mint);
-      padding: 18px 24px 14px;
-      position: sticky;
-      top: 0;
-      z-index: 10;
+      padding: 13px 20px;
       display: flex;
       align-items: center;
       gap: 10px;
     }
+    .header-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--scarlet); flex-shrink: 0; }
+    header h1 { font-size: 16px; font-weight: 700; letter-spacing: .08em; flex: 1; }
 
-    header .dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: var(--scarlet);
-      flex-shrink: 0;
+    .icon-btn {
+      background: none; border: none; cursor: pointer;
+      color: var(--ink-sub); padding: 5px; border-radius: 6px;
+      display: flex; align-items: center;
+      transition: color .15s, background .15s;
     }
+    .icon-btn:hover { color: var(--ink); background: var(--border); }
 
-    header h1 {
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
+    /* ---- settings panel ---- */
+    .settings-panel {
+      display: none;
+      background: var(--card-bg);
+      border-bottom: 1.5px solid var(--border);
+      padding: 18px 20px;
     }
+    .settings-panel.open { display: block; }
+    .settings-panel h2 { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+    .settings-desc {
+      font-size: 12px; color: var(--ink-sub);
+      line-height: 1.8; margin-bottom: 12px;
+    }
+    .settings-desc ol { padding-left: 18px; }
+    .settings-desc a { color: var(--scarlet); }
+    .settings-fields { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .settings-fields input {
+      flex: 1; min-width: 160px;
+      border: 1.5px solid var(--border); border-radius: 6px;
+      padding: 7px 10px; font-size: 13px; font-family: inherit;
+      background: var(--ivory); outline: none;
+    }
+    .settings-fields input:focus { border-color: var(--mint); }
+    .settings-actions { display: flex; gap: 8px; align-items: center; }
+    .settings-status { font-size: 12px; color: var(--ink-sub); margin-left: 2px; }
 
     /* ---- layout ---- */
-    .container {
-      max-width: 640px;
-      margin: 0 auto;
-      padding: 28px 16px;
-    }
+    .container { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
 
     /* ---- input area ---- */
     .input-area {
       background: var(--card-bg);
       border-radius: 14px;
-      padding: 16px;
+      padding: 14px;
       border: 1.5px solid var(--border);
-      margin-bottom: 36px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+      margin-bottom: 28px;
     }
-
-    .input-row {
-      display: flex;
-      gap: 8px;
-      align-items: flex-end;
-    }
-
     textarea#memoInput {
-      flex: 1;
-      border: 1.5px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 15px;
-      font-family: inherit;
-      resize: none;
-      outline: none;
-      line-height: 1.6;
-      min-height: 44px;
-      max-height: 200px;
-      background: var(--ivory);
-      color: var(--ink);
-      transition: border-color 0.15s;
+      display: block; width: 100%;
+      border: 1.5px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-size: 15px; font-family: inherit;
+      resize: none; outline: none; line-height: 1.6;
+      min-height: 52px; max-height: 300px;
+      background: var(--ivory); color: var(--ink);
+      margin-bottom: 10px;
+      transition: border-color .15s;
     }
-
-    textarea#memoInput:focus {
-      border-color: var(--mint);
-      background: #fff;
-    }
-
+    textarea#memoInput:focus { border-color: var(--mint); background: #fff; }
     textarea#memoInput::placeholder { color: #bbb; }
-
-    /* ---- buttons ---- */
-    .add-btn {
-      background: var(--scarlet);
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      padding: 0 20px;
-      font-size: 14px;
-      font-family: inherit;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      height: 44px;
-      letter-spacing: 0.04em;
-      flex-shrink: 0;
-      transition: opacity 0.15s, transform 0.1s;
+    @media (max-width: 600px) {
+      textarea#memoInput { min-height: 120px; }
     }
 
-    .add-btn:hover  { opacity: 0.88; }
-    .add-btn:active { transform: scale(0.97); }
+    /* ---- image queue ---- */
+    .image-queue { display: none; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .image-queue.has-items { display: flex; }
+    .queue-thumb {
+      position: relative; width: 64px; height: 64px;
+      border-radius: 8px; overflow: hidden;
+      border: 1.5px solid var(--border); flex-shrink: 0;
+    }
+    .queue-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .queue-remove {
+      position: absolute; top: 2px; right: 2px;
+      width: 18px; height: 18px; border-radius: 50%;
+      border: none; background: rgba(0,0,0,.5); color: #fff;
+      font-size: 9px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ---- input controls row ---- */
+    .input-controls { display: flex; gap: 8px; align-items: center; }
+    .controls-left { display: flex; gap: 6px; align-items: center; flex: 1; }
+
+    /* ---- shared button styles ---- */
+    .add-btn {
+      background: var(--scarlet); color: #fff;
+      border: none; border-radius: 8px;
+      padding: 0 20px; font-size: 14px; font-family: inherit;
+      font-weight: 600; cursor: pointer; height: 38px;
+      letter-spacing: .04em; flex-shrink: 0;
+      transition: opacity .15s, transform .1s;
+    }
+    .add-btn:hover { opacity: .88; }
+    .add-btn:active { transform: scale(.97); }
 
     .mic-btn {
-      width: 44px;
-      height: 44px;
-      border-radius: 8px;
-      border: none;
-      background: var(--mint);
-      color: var(--ink);
-      cursor: pointer;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.15s, transform 0.1s;
+      width: 38px; height: 38px; border-radius: 8px;
+      border: none; background: var(--mint); color: var(--ink);
+      cursor: pointer; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      transition: opacity .15s, transform .1s;
     }
-
-    .mic-btn:hover  { opacity: 0.85; }
-    .mic-btn:active { transform: scale(0.97); }
-
-    .mic-btn.recording {
-      background: var(--scarlet);
-      color: #fff;
-      animation: pulse 1s ease-in-out infinite;
-    }
-
-    .mic-btn:disabled {
-      opacity: 0.3;
-      cursor: not-allowed;
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50%       { opacity: 0.55; }
-    }
-
-    /* ---- image upload row ---- */
-    .upload-row {
-      display: flex;
-      align-items: center;
-    }
+    .mic-btn:hover { opacity: .85; }
+    .mic-btn.recording { background: var(--scarlet); color: #fff; animation: pulse 1s ease-in-out infinite; }
+    .mic-btn:disabled { opacity: .3; cursor: not-allowed; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
 
     .img-upload-btn {
-      background: none;
-      border: 1.5px solid var(--mint);
-      border-radius: 6px;
-      padding: 5px 14px;
-      font-size: 12px;
-      font-family: inherit;
-      color: var(--ink);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      transition: background 0.12s;
+      height: 38px; border: 1.5px solid var(--mint); border-radius: 8px;
+      padding: 0 12px; font-size: 12px; font-family: inherit;
+      background: none; color: var(--ink); cursor: pointer;
+      display: flex; align-items: center; gap: 5px; white-space: nowrap;
+      transition: background .12s;
     }
-
     .img-upload-btn:hover { background: var(--mint); }
 
-    /* ---- date group ---- */
-    .date-group { margin-bottom: 28px; }
-
-    .date-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--ink);
-      background: var(--mint);
-      border-radius: 6px;
-      padding: 3px 10px;
-      margin-bottom: 10px;
-    }
-
-    /* ---- day textarea ---- */
-    .day-textarea {
-      width: 100%;
-      border: 1.5px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-      font-size: 14px;
-      font-family: inherit;
-      line-height: 1.75;
-      background: var(--card-bg);
-      color: var(--ink);
-      resize: none;
-      outline: none;
-      cursor: text;
-      overflow: hidden;
-    }
-
-    /* ---- image section ---- */
-    .image-section {
-      margin-top: 36px;
-    }
-
-    .image-grid {
+    /* ---- memo grid ---- */
+    .memo-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-      gap: 10px;
-      margin-top: 10px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      align-items: start;
     }
+    @media (max-width: 860px) { .memo-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 540px) { .memo-grid { grid-template-columns: 1fr; } }
 
-    .image-item {
-      position: relative;
-      border-radius: 10px;
-      overflow: hidden;
-      border: 1.5px solid var(--border);
-      aspect-ratio: 1;
+    /* ---- memo card ---- */
+    .memo-card {
       background: var(--card-bg);
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    }
+    .card-date {
+      font-size: 10px; font-weight: 700; letter-spacing: .1em;
+      background: var(--mint); border-radius: 5px;
+      padding: 2px 8px; white-space: nowrap;
+    }
+    .copy-btn {
+      background: none; border: none; cursor: pointer;
+      color: #ccc; padding: 3px; border-radius: 4px;
+      display: flex; align-items: center; flex-shrink: 0;
+      transition: color .12s;
+    }
+    .copy-btn:hover, .copy-btn.copied { color: var(--mint); }
+    .card-text {
+      font-size: 13px; line-height: 1.75;
+      white-space: pre-wrap; word-break: break-word;
     }
 
-    .image-item img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
+    /* ---- card images ---- */
+    .card-images {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+      gap: 6px;
     }
-
-    .img-delete-btn {
-      position: absolute;
-      top: 5px;
-      right: 5px;
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      border: none;
-      background: rgba(0,0,0,0.45);
-      color: #fff;
-      font-size: 11px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0;
-      transition: opacity 0.15s, background 0.12s;
+    .card-img-thumb {
+      width: 100%; aspect-ratio: 1; object-fit: cover;
+      border-radius: 7px; cursor: pointer;
+      border: 1.5px solid var(--border); display: block;
+      transition: opacity .15s;
     }
+    .card-img-thumb:hover { opacity: .82; }
 
-    .image-item:hover .img-delete-btn { opacity: 1; }
-    .img-delete-btn:hover { background: var(--scarlet); }
+    /* ---- lightbox ---- */
+    .lightbox {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .lightbox-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.78); }
+    .lightbox-content { position: relative; z-index: 1; }
+    .lightbox-content img {
+      max-width: 92vw; max-height: 88vh;
+      border-radius: 10px; display: block;
+    }
+    .lightbox-close {
+      position: absolute; top: -13px; right: -13px;
+      width: 28px; height: 28px; border-radius: 50%;
+      border: none; background: var(--scarlet); color: #fff;
+      font-size: 12px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
 
     /* ---- empty state ---- */
     .empty-state {
-      text-align: center;
-      color: #bbb;
-      font-size: 14px;
-      padding: 64px 0;
-      line-height: 2;
+      grid-column: 1 / -1;
+      text-align: center; color: #bbb;
+      font-size: 14px; padding: 64px 0; line-height: 2.2;
     }
-
-    .empty-state .bar {
-      width: 40px;
-      height: 4px;
-      background: var(--mint);
-      border-radius: 2px;
-      margin: 0 auto 20px;
-    }
+    .empty-bar { width: 36px; height: 4px; background: var(--mint); border-radius: 2px; margin: 0 auto 18px; }
   </style>
 </head>
 <body>
 
-<header>
-  <span class="dot"></span>
-  <h1>メモ</h1>
-</header>
+<div class="sticky-top">
+  <header>
+    <span class="header-dot"></span>
+    <h1>メモ</h1>
+    <button class="icon-btn" id="settingsBtn" title="同期設定">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </button>
+  </header>
+
+  <div id="settingsPanel" class="settings-panel">
+    <h2>クロスブラウザ同期（JSONbin.io）</h2>
+    <div class="settings-desc">
+      <ol>
+        <li><a href="https://jsonbin.io" target="_blank" rel="noopener">jsonbin.io</a> で無料アカウントを作成</li>
+        <li>新しい Bin を作成（初期値: <code>{"memos":[]}</code>）</li>
+        <li>API Keys から Master Key を取得し、Bin ID と合わせて入力して保存</li>
+      </ol>
+    </div>
+    <div class="settings-fields">
+      <input type="password" id="apiKeyInput" placeholder="Master Key  ($2b$10$...)">
+      <input type="text"     id="binIdInput"  placeholder="Bin ID">
+    </div>
+    <div class="settings-actions">
+      <button class="add-btn" id="saveSettingsBtn">保存して同期</button>
+      <button class="icon-btn" id="clearSettingsBtn" title="設定をクリア">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+          <path d="M10 11v6M14 11v6"/>
+        </svg>
+      </button>
+      <span id="settingsStatus" class="settings-status"></span>
+    </div>
+  </div>
+</div>
 
 <div class="container">
   <div class="input-area">
-    <div class="input-row">
-      <textarea id="memoInput" placeholder="メモを入力…" rows="1"></textarea>
-      <button class="mic-btn" id="micBtn" title="音声入力">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="9" y="2" width="6" height="12" rx="3"/>
-          <path d="M5 10a7 7 0 0 0 14 0"/>
-          <line x1="12" y1="19" x2="12" y2="22"/>
-          <line x1="8" y1="22" x2="16" y2="22"/>
-        </svg>
-      </button>
+    <textarea id="memoInput" placeholder="メモを入力… (⌘+Enter または Ctrl+Enter で追加)" rows="2"></textarea>
+    <div id="imageQueue" class="image-queue"></div>
+    <div class="input-controls">
+      <div class="controls-left">
+        <button class="mic-btn" id="micBtn" title="音声入力">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="2" width="6" height="12" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+            <line x1="8" y1="22" x2="16" y2="22"/>
+          </svg>
+        </button>
+        <button class="img-upload-btn" id="imgUploadBtn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+          </svg>
+          画像
+        </button>
+        <input type="file" id="imageInput" accept="image/*" multiple style="display:none">
+      </div>
       <button class="add-btn" id="addBtn">追加</button>
-    </div>
-    <div class="upload-row">
-      <button class="img-upload-btn" id="imgUploadBtn">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="3" width="18" height="18" rx="2"/>
-          <circle cx="8.5" cy="8.5" r="1.5"/>
-          <polyline points="21 15 16 10 5 21"/>
-        </svg>
-        画像を追加
-      </button>
-      <input type="file" id="imageInput" accept="image/*" multiple style="display:none">
     </div>
   </div>
 
-  <div id="memoContainer"></div>
-  <div id="imageSection" class="image-section" style="display:none">
-    <div class="date-label">今日の画像</div>
-    <div class="image-grid" id="imageGrid"></div>
+  <div id="memoGrid" class="memo-grid"></div>
+</div>
+
+<!-- Lightbox -->
+<div id="lightbox" class="lightbox" style="display:none">
+  <div class="lightbox-backdrop" id="lightboxBackdrop"></div>
+  <div class="lightbox-content">
+    <button class="lightbox-close" id="lightboxClose">✕</button>
+    <img id="lightboxImg" src="" alt="">
   </div>
 </div>
 
 <script>
-  /* ============================================================
-     メモ（localStorage）
-  ============================================================ */
-  const STORAGE_KEY = 'memos_v1';
+/* ================================================================
+   Settings & JSONbin.io sync
+================================================================ */
+const JSONBIN_BASE = 'https://api.jsonbin.io/v3/b';
 
-  function loadMemos() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-    catch { return []; }
-  }
+function getSettings() {
+  return {
+    apiKey: localStorage.getItem('jb_apikey') || '',
+    binId:  localStorage.getItem('jb_binid')  || ''
+  };
+}
 
-  function saveMemos(memos) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(memos));
-  }
-
-  function toDateStr(d) {
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  }
-
-  function formatDate(dateStr) {
-    const today     = toDateStr(new Date());
-    const yesterday = toDateStr(new Date(Date.now() - 86400000));
-    if (dateStr === today)     return '今日';
-    if (dateStr === yesterday) return '昨日';
-    const d = new Date(dateStr + 'T00:00:00');
-    return d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
-  }
-
-  function escapeHtml(str) {
-    return str
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
-  function render() {
-    const memos = loadMemos();
-    const container = document.getElementById('memoContainer');
-
-    if (memos.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <div class="bar"></div>
-          <div>まだメモがありません</div>
-          <div>上のフォームから追加してみましょう</div>
-        </div>`;
-      return;
-    }
-
-    const grouped = {};
-    for (const m of memos) {
-      (grouped[m.date] = grouped[m.date] || []).push(m);
-    }
-
-    const sortedDates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
-
-    container.innerHTML = sortedDates.map(date => {
-      const combined = grouped[date].map(m => m.text).join('\n');
-      return `
-        <div class="date-group">
-          <div class="date-label">${formatDate(date)}</div>
-          <textarea class="day-textarea" readonly>${escapeHtml(combined)}</textarea>
-        </div>`;
-    }).join('');
-
-    container.querySelectorAll('.day-textarea').forEach(ta => {
-      ta.style.height = 'auto';
-      ta.style.height = ta.scrollHeight + 'px';
+async function fetchFromJSONBin() {
+  const { apiKey, binId } = getSettings();
+  if (!apiKey || !binId) return null;
+  try {
+    const res = await fetch(`${JSONBIN_BASE}/${binId}/latest`, {
+      headers: { 'X-Master-Key': apiKey }
     });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    return Array.isArray(data.record?.memos) ? data.record.memos : [];
+  } catch { return null; }
+}
+
+async function pushToJSONBin(memos) {
+  const { apiKey, binId } = getSettings();
+  if (!apiKey || !binId) return false;
+  try {
+    const res = await fetch(`${JSONBIN_BASE}/${binId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Master-Key': apiKey },
+      body: JSON.stringify({ memos })
+    });
+    return res.ok;
+  } catch { return false; }
+}
+
+document.getElementById('settingsBtn').addEventListener('click', () => {
+  const panel = document.getElementById('settingsPanel');
+  panel.classList.toggle('open');
+  if (panel.classList.contains('open')) {
+    const { apiKey, binId } = getSettings();
+    document.getElementById('apiKeyInput').value = apiKey;
+    document.getElementById('binIdInput').value  = binId;
+    document.getElementById('settingsStatus').textContent = '';
   }
+});
 
-  function addMemo() {
-    const input = document.getElementById('memoInput');
-    const text = input.value.trim();
-    if (!text) return;
+document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
+  const apiKey = document.getElementById('apiKeyInput').value.trim();
+  const binId  = document.getElementById('binIdInput').value.trim();
+  const status = document.getElementById('settingsStatus');
+  if (!apiKey || !binId) { status.textContent = 'Key と Bin ID を入力してください'; return; }
+  status.textContent = '接続確認中…';
+  localStorage.setItem('jb_apikey', apiKey);
+  localStorage.setItem('jb_binid',  binId);
+  const remote = await fetchFromJSONBin();
+  if (remote === null) { status.textContent = '❌ 接続失敗。Key / ID を確認してください'; return; }
+  const merged = mergeMemos(remote, loadMemos());
+  saveMemos(merged);
+  await pushToJSONBin(merged);
+  status.textContent = `✓ 同期完了（${merged.length}件）`;
+  await render();
+  document.getElementById('settingsPanel').classList.remove('open');
+});
 
-    const now = new Date();
-    const memos = loadMemos();
-    memos.push({ id: String(now.getTime()), date: toDateStr(now), text, createdAt: now.toISOString() });
-    saveMemos(memos);
+document.getElementById('clearSettingsBtn').addEventListener('click', () => {
+  if (!confirm('同期設定を削除しますか？ローカルのメモは残ります。')) return;
+  localStorage.removeItem('jb_apikey');
+  localStorage.removeItem('jb_binid');
+  document.getElementById('apiKeyInput').value = '';
+  document.getElementById('binIdInput').value  = '';
+  document.getElementById('settingsStatus').textContent = '設定を削除しました';
+});
 
-    input.value = '';
-    input.style.height = 'auto';
-    render();
-  }
+/* ================================================================
+   Memo storage (localStorage + JSONbin)
+================================================================ */
+const STORAGE_KEY = 'memos_v1';
 
-  document.getElementById('addBtn').addEventListener('click', addMemo);
+function loadMemos() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+  catch { return []; }
+}
 
-  document.getElementById('memoInput').addEventListener('input', function () {
-    this.style.height = 'auto';
-    this.style.height = Math.min(this.scrollHeight, 200) + 'px';
-  });
+function saveMemos(memos) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(memos));
+}
 
-  /* ============================================================
-     音声入力（Web Speech API）
-  ============================================================ */
-  const micBtn = document.getElementById('micBtn');
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let recognition = null;
-  let isRecording = false;
+function mergeMemos(a, b) {
+  const map = new Map();
+  [...a, ...b].forEach(m => map.set(m.id, m));
+  return [...map.values()].sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+}
 
-  if (!SR) {
-    micBtn.disabled = true;
-    micBtn.title = 'このブラウザは音声入力に対応していません';
-  } else {
-    recognition = new SR();
-    recognition.lang = 'ja-JP';
-    recognition.continuous = false;
-    recognition.interimResults = false;
+function syncSave(memos) {
+  saveMemos(memos);
+  pushToJSONBin(memos); // fire-and-forget
+}
 
-    recognition.onresult = (e) => {
-      const transcript = Array.from(e.results)
-        .map(r => r[0].transcript).join('');
-      const input = document.getElementById('memoInput');
-      input.value = input.value ? input.value + '\n' + transcript : transcript;
-      input.dispatchEvent(new Event('input'));
-      input.focus();
-    };
+/* ================================================================
+   IndexedDB (images)
+================================================================ */
+const DB_NAME    = 'memo_images_v1';
+const DB_VERSION = 2;
+const STORE_NAME = 'images';
+let db = null;
 
-    recognition.onend = () => {
-      isRecording = false;
-      micBtn.classList.remove('recording');
-      micBtn.title = '音声入力';
-    };
-
-    recognition.onerror = () => {
-      isRecording = false;
-      micBtn.classList.remove('recording');
-    };
-
-    micBtn.addEventListener('click', () => {
-      if (isRecording) {
-        recognition.stop();
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const idb = e.target.result;
+      let store;
+      if (!idb.objectStoreNames.contains(STORE_NAME)) {
+        store = idb.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        store.createIndex('date',   'date',   { unique: false });
+        store.createIndex('memoId', 'memoId', { unique: false });
       } else {
-        recognition.start();
-        isRecording = true;
-        micBtn.classList.add('recording');
-        micBtn.title = '録音中… クリックで停止';
-      }
-    });
-  }
-
-  /* ============================================================
-     画像ストック（IndexedDB）
-  ============================================================ */
-  const DB_NAME    = 'memo_images_v1';
-  const DB_VERSION = 1;
-  const STORE_NAME = 'images';
-  let db = null;
-
-  function openDB() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = (e) => {
-        const idb = e.target.result;
-        if (!idb.objectStoreNames.contains(STORE_NAME)) {
-          const store = idb.createObjectStore(STORE_NAME, { keyPath: 'id' });
-          store.createIndex('date', 'date', { unique: false });
+        store = e.target.transaction.objectStore(STORE_NAME);
+        if (!store.indexNames.contains('memoId')) {
+          store.createIndex('memoId', 'memoId', { unique: false });
         }
-      };
-      req.onsuccess = (e) => resolve(e.target.result);
-      req.onerror   = (e) => reject(e.target.error);
+      }
+    };
+    req.onsuccess = (e) => resolve(e.target.result);
+    req.onerror   = (e) => reject(e.target.error);
+  });
+}
+
+function dbSaveImage(dataUrl, date, memoId) {
+  return new Promise((resolve, reject) => {
+    const id = `img_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put({ id, date, memoId, dataUrl, createdAt: new Date().toISOString() });
+    tx.oncomplete = () => resolve(id);
+    tx.onerror    = (e) => reject(e.target.error);
+  });
+}
+
+function dbGetImagesByMemoId(memoId) {
+  return new Promise((resolve, reject) => {
+    const tx  = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).index('memoId').getAll(memoId);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror   = (e) => reject(e.target.error);
+  });
+}
+
+/* ================================================================
+   Helpers
+================================================================ */
+function toDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+function formatDate(dateStr) {
+  const today     = toDateStr(new Date());
+  const yesterday = toDateStr(new Date(Date.now() - 86400000));
+  if (dateStr === today)     return '今日';
+  if (dateStr === yesterday) return '昨日';
+  const d = new Date(dateStr + 'T00:00:00');
+  return d.toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short' });
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    Object.assign(ta.style, { position: 'fixed', opacity: '0' });
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+}
+
+/* ================================================================
+   Image queue (pending images before submit)
+================================================================ */
+let pendingImages = [];
+
+function renderImageQueue() {
+  const queue = document.getElementById('imageQueue');
+  if (pendingImages.length === 0) {
+    queue.classList.remove('has-items');
+    queue.innerHTML = '';
+    return;
+  }
+  queue.classList.add('has-items');
+  queue.innerHTML = pendingImages.map((img, i) => `
+    <div class="queue-thumb">
+      <img src="${img.dataUrl}" alt="">
+      <button class="queue-remove" data-i="${i}">✕</button>
+    </div>
+  `).join('');
+  queue.querySelectorAll('.queue-remove').forEach(btn => {
+    btn.addEventListener('click', () => {
+      pendingImages.splice(Number(btn.dataset.i), 1);
+      renderImageQueue();
     });
+  });
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload  = e => resolve(e.target.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+document.getElementById('imgUploadBtn').addEventListener('click', () => {
+  document.getElementById('imageInput').click();
+});
+
+document.getElementById('imageInput').addEventListener('change', async (e) => {
+  for (const file of e.target.files) {
+    pendingImages.push({ dataUrl: await fileToDataUrl(file) });
+  }
+  e.target.value = '';
+  renderImageQueue();
+});
+
+/* ================================================================
+   Render
+================================================================ */
+const COPY_SVG  = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const CHECK_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+async function render() {
+  const memos = loadMemos().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const grid  = document.getElementById('memoGrid');
+
+  if (memos.length === 0) {
+    grid.innerHTML = `<div class="empty-state"><div class="empty-bar"></div><div>まだメモがありません</div></div>`;
+    return;
   }
 
-  function dbSaveImage(dataUrl, date) {
-    return new Promise((resolve, reject) => {
-      const tx    = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put({ id: String(Date.now() + Math.random()), date, dataUrl });
-      tx.oncomplete = resolve;
-      tx.onerror    = (e) => reject(e.target.error);
-    });
-  }
-
-  function dbGetImagesByDate(date) {
-    return new Promise((resolve, reject) => {
-      const tx    = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const index = store.index('date');
-      const req   = index.getAll(date);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror   = (e) => reject(e.target.error);
-    });
-  }
-
-  function dbDeleteImage(id) {
-    return new Promise((resolve, reject) => {
-      const tx    = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.delete(id);
-      tx.oncomplete = resolve;
-      tx.onerror    = (e) => reject(e.target.error);
-    });
-  }
-
-  async function renderImages() {
-    const today   = toDateStr(new Date());
-    const images  = await dbGetImagesByDate(today);
-    const section = document.getElementById('imageSection');
-    const grid    = document.getElementById('imageGrid');
-
-    if (images.length === 0) {
-      section.style.display = 'none';
-      return;
+  const cardHtmls = await Promise.all(memos.map(async (memo) => {
+    let imagesHtml = '';
+    if (db && memo.imageIds && memo.imageIds.length > 0) {
+      const imgs = await dbGetImagesByMemoId(memo.id);
+      if (imgs.length > 0) {
+        imagesHtml = `<div class="card-images">${imgs.map(img =>
+          `<img class="card-img-thumb" src="${img.dataUrl}" data-src="${img.dataUrl}" alt="">`
+        ).join('')}</div>`;
+      }
     }
+    return `
+      <div class="memo-card">
+        <div class="card-header">
+          <span class="card-date">${escapeHtml(formatDate(memo.date))}</span>
+          <button class="copy-btn" data-id="${memo.id}" title="コピー">${COPY_SVG}</button>
+        </div>
+        ${memo.text ? `<div class="card-text">${escapeHtml(memo.text)}</div>` : ''}
+        ${imagesHtml}
+      </div>`;
+  }));
 
-    section.style.display = 'block';
-    grid.innerHTML = images.map(img => `
-      <div class="image-item">
-        <img src="${img.dataUrl}" alt="画像">
-        <button class="img-delete-btn" data-id="${img.id}" title="削除">✕</button>
-      </div>
-    `).join('');
+  grid.innerHTML = cardHtmls.join('');
 
-    grid.querySelectorAll('.img-delete-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        await dbDeleteImage(btn.dataset.id);
-        renderImages();
-      });
+  grid.querySelectorAll('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const memo = loadMemos().find(m => m.id === btn.dataset.id);
+      if (!memo) return;
+      const lines = [formatDate(memo.date), '─'.repeat(16), memo.text].filter(Boolean);
+      await copyToClipboard(lines.join('\n'));
+      btn.innerHTML = CHECK_SVG;
+      btn.classList.add('copied');
+      setTimeout(() => { btn.innerHTML = COPY_SVG; btn.classList.remove('copied'); }, 1500);
     });
-  }
-
-  function fileToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload  = (e) => resolve(e.target.result);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  }
-
-  document.getElementById('imgUploadBtn').addEventListener('click', () => {
-    document.getElementById('imageInput').click();
   });
 
-  document.getElementById('imageInput').addEventListener('change', async (e) => {
-    const today = toDateStr(new Date());
-    for (const file of e.target.files) {
-      const dataUrl = await fileToDataUrl(file);
-      await dbSaveImage(dataUrl, today);
+  grid.querySelectorAll('.card-img-thumb').forEach(img => {
+    img.addEventListener('click', () => openLightbox(img.dataset.src));
+  });
+}
+
+/* ================================================================
+   Add memo
+================================================================ */
+async function addMemo() {
+  const input = document.getElementById('memoInput');
+  const text  = input.value.trim();
+  if (!text && pendingImages.length === 0) return;
+
+  const now    = new Date();
+  const memoId = String(now.getTime());
+  const imageIds = [];
+
+  if (db) {
+    for (const img of pendingImages) {
+      const id = await dbSaveImage(img.dataUrl, toDateStr(now), memoId);
+      imageIds.push(id);
     }
-    e.target.value = '';
-    renderImages();
-  });
+  }
 
-  /* ============================================================
-     初期化
-  ============================================================ */
-  openDB().then(idb => {
-    db = idb;
-    renderImages();
-  });
+  const memo  = { id: memoId, date: toDateStr(now), text, createdAt: now.toISOString(), imageIds };
+  const memos = loadMemos();
+  memos.push(memo);
+  syncSave(memos);
 
-  render();
+  input.value = '';
+  input.style.height = 'auto';
+  pendingImages = [];
+  renderImageQueue();
+  await render();
+}
+
+document.getElementById('addBtn').addEventListener('click', addMemo);
+
+document.getElementById('memoInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); addMemo(); }
+});
+
+document.getElementById('memoInput').addEventListener('input', function () {
+  this.style.height = 'auto';
+  this.style.height = Math.min(this.scrollHeight, 300) + 'px';
+});
+
+/* ================================================================
+   Voice input
+================================================================ */
+const micBtn = document.getElementById('micBtn');
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null, isRecording = false;
+
+if (!SR) {
+  micBtn.disabled = true;
+  micBtn.title = 'このブラウザは音声入力に対応していません';
+} else {
+  recognition = new SR();
+  recognition.lang = 'ja-JP';
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.onresult = (e) => {
+    const t = Array.from(e.results).map(r => r[0].transcript).join('');
+    const input = document.getElementById('memoInput');
+    input.value = input.value ? input.value + '\n' + t : t;
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+  };
+  recognition.onend  = () => { isRecording = false; micBtn.classList.remove('recording'); micBtn.title = '音声入力'; };
+  recognition.onerror = () => { isRecording = false; micBtn.classList.remove('recording'); };
+  micBtn.addEventListener('click', () => {
+    if (isRecording) { recognition.stop(); }
+    else { recognition.start(); isRecording = true; micBtn.classList.add('recording'); micBtn.title = '録音中… クリックで停止'; }
+  });
+}
+
+/* ================================================================
+   Lightbox
+================================================================ */
+function openLightbox(src) {
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightbox').style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+function closeLightbox() {
+  document.getElementById('lightbox').style.display = 'none';
+  document.getElementById('lightboxImg').src = '';
+  document.body.style.overflow = '';
+}
+document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
+document.getElementById('lightboxBackdrop').addEventListener('click', closeLightbox);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+
+/* ================================================================
+   Init
+================================================================ */
+async function init() {
+  db = await openDB();
+  await render();
+  // Sync from JSONbin in background
+  const remote = await fetchFromJSONBin();
+  if (remote !== null) {
+    const merged = mergeMemos(remote, loadMemos());
+    saveMemos(merged);
+    await render();
+  }
+}
+
+init();
 </script>
 </body>
 </html>
