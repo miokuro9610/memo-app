@@ -222,6 +222,13 @@
       display: flex; align-items: center; justify-content: center;
     }
 
+    /* ---- memo entries within a day card ---- */
+    .memo-entries { display: flex; flex-direction: column; }
+    .memo-entry { padding: 8px 0; }
+    .memo-entry:first-child { padding-top: 0; }
+    .memo-entry:last-child  { padding-bottom: 0; }
+    .memo-entry + .memo-entry { border-top: 1px solid var(--border); }
+
     /* ---- empty state ---- */
     .empty-state {
       grid-column: 1 / -1;
@@ -408,10 +415,6 @@ function mergeMemos(a, b) {
   return [...map.values()].sort((x, y) => y.createdAt.localeCompare(x.createdAt));
 }
 
-function syncSave(memos) {
-  saveMemos(memos);
-  pushToJSONBin(memos); // fire-and-forget
-}
 
 /* ================================================================
    IndexedDB (images)
@@ -550,42 +553,62 @@ const COPY_SVG  = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" s
 const CHECK_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
 
 async function render() {
-  const memos = loadMemos().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const grid  = document.getElementById('memoGrid');
+  const allMemos = loadMemos();
+  const grid     = document.getElementById('memoGrid');
 
-  if (memos.length === 0) {
+  if (allMemos.length === 0) {
     grid.innerHTML = `<div class="empty-state"><div class="empty-bar"></div><div>まだメモがありません</div></div>`;
     return;
   }
 
-  const cardHtmls = await Promise.all(memos.map(async (memo) => {
-    let imagesHtml = '';
-    if (db && memo.imageIds && memo.imageIds.length > 0) {
-      const imgs = await dbGetImagesByMemoId(memo.id);
-      if (imgs.length > 0) {
-        imagesHtml = `<div class="card-images">${imgs.map(img =>
-          `<img class="card-img-thumb" src="${img.dataUrl}" data-src="${img.dataUrl}" alt="">`
-        ).join('')}</div>`;
+  // Group by date
+  const grouped = {};
+  for (const m of allMemos) {
+    (grouped[m.date] = grouped[m.date] || []).push(m);
+  }
+  // Dates: newest first. Memos within a day: oldest first (時系列)
+  const sortedDates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+  for (const d of sortedDates) {
+    grouped[d].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  const cardHtmls = await Promise.all(sortedDates.map(async (date) => {
+    const dayMemos = grouped[date];
+
+    const entryHtmls = await Promise.all(dayMemos.map(async (memo) => {
+      let imagesHtml = '';
+      if (db && memo.imageIds && memo.imageIds.length > 0) {
+        const imgs = await dbGetImagesByMemoId(memo.id);
+        if (imgs.length > 0) {
+          imagesHtml = `<div class="card-images">${imgs.map(img =>
+            `<img class="card-img-thumb" src="${img.dataUrl}" data-src="${img.dataUrl}" alt="">`
+          ).join('')}</div>`;
+        }
       }
-    }
-    return `
-      <div class="memo-card">
-        <div class="card-header">
-          <span class="card-date">${escapeHtml(formatDate(memo.date))}</span>
-          <button class="copy-btn" data-id="${memo.id}" title="コピー">${COPY_SVG}</button>
-        </div>
+      return `<div class="memo-entry">
         ${memo.text ? `<div class="card-text">${escapeHtml(memo.text)}</div>` : ''}
         ${imagesHtml}
+      </div>`;
+    }));
+
+    return `
+      <div class="memo-card" data-date="${date}">
+        <div class="card-header">
+          <span class="card-date">${escapeHtml(formatDate(date))}</span>
+          <button class="copy-btn" data-date="${date}" title="コピー">${COPY_SVG}</button>
+        </div>
+        <div class="memo-entries">${entryHtmls.join('')}</div>
       </div>`;
   }));
 
   grid.innerHTML = cardHtmls.join('');
 
+  // Copy: day card copies all memos for that day
   grid.querySelectorAll('.copy-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      const memo = loadMemos().find(m => m.id === btn.dataset.id);
-      if (!memo) return;
-      const lines = [formatDate(memo.date), '─'.repeat(16), memo.text].filter(Boolean);
+      const date     = btn.dataset.date;
+      const dayTexts = (grouped[date] || []).map(m => m.text).filter(Boolean);
+      const lines    = [formatDate(date), '─'.repeat(16), ...dayTexts];
       await copyToClipboard(lines.join('\n'));
       btn.innerHTML = CHECK_SVG;
       btn.classList.add('copied');
@@ -620,7 +643,8 @@ async function addMemo() {
   const memo  = { id: memoId, date: toDateStr(now), text, createdAt: now.toISOString(), imageIds };
   const memos = loadMemos();
   memos.push(memo);
-  syncSave(memos);
+  saveMemos(memos);
+  pushToJSONBin(memos); // fire-and-forget（設定なしの場合は何もしない）
 
   input.value = '';
   input.style.height = 'auto';
@@ -688,18 +712,22 @@ document.getElementById('lightboxBackdrop').addEventListener('click', closeLight
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
 
 /* ================================================================
-   Init
+   Init  — JSONbin configured → JSONbin が唯一の正とする
 ================================================================ */
 async function init() {
   db = await openDB();
-  await render();
-  // Sync from JSONbin in background
-  const remote = await fetchFromJSONBin();
-  if (remote !== null) {
-    const merged = mergeMemos(remote, loadMemos());
-    saveMemos(merged);
-    await render();
+
+  const { apiKey, binId } = getSettings();
+  if (apiKey && binId) {
+    // JSONbin configured: fetch first, use as source of truth
+    const remote = await fetchFromJSONBin();
+    if (remote !== null) {
+      saveMemos(remote); // localStorage を JSONbin で上書き
+    }
+    // fetch 失敗時は localStorage キャッシュで表示
   }
+
+  await render();
 }
 
 init();
