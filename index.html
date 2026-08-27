@@ -248,12 +248,6 @@
       cursor: pointer; transition: background .15s;
     }
     .sub-btn:hover { background: var(--mint); }
-    .settings-sub {
-      margin-top: 18px; padding-top: 16px;
-      border-top: 1.5px solid var(--border);
-    }
-    .settings-sub h3 { font-size: 12.5px; font-weight: 700; margin-bottom: 8px; }
-    .settings-note { font-size: 11.5px; color: var(--ink-sub); margin-top: 8px; }
 
     /* ---- sync status ---- */
     .sync-badge {
@@ -362,25 +356,6 @@
       <span id="settingsStatus" class="settings-status"></span>
     </div>
 
-    <div class="settings-sub">
-      <h3>データ移行・バックアップ</h3>
-      <div class="settings-desc">
-        JSONbin.io に残っているメモの取り込みと、JSON ファイルでの書き出し／読み込みができます。
-        取り込みは既存のメモに<b>追加</b>する形で行われ、メモが減ることはありません。
-      </div>
-      <div class="settings-fields">
-        <input type="password" id="apiKeyInput" placeholder="JSONbin Master Key（移行元・任意）">
-        <input type="text"     id="binIdInput"  placeholder="JSONbin Bin ID（移行元・任意）">
-      </div>
-      <div class="settings-actions">
-        <button class="sub-btn" id="importJbBtn">JSONbin.io から取り込む</button>
-        <button class="sub-btn" id="exportBtn">JSON で書き出し</button>
-        <button class="sub-btn" id="importFileBtn">JSON を読み込む</button>
-        <input type="file" id="importFileInput" accept="application/json,.json" style="display:none">
-      </div>
-      <span id="migrateStatus" class="settings-status"></span>
-      <div class="settings-note" id="storageNote"></div>
-    </div>
   </div>
 </div>
 
@@ -772,17 +747,8 @@ document.getElementById('settingsBtn').addEventListener('click', () => {
     document.getElementById('sbUrlInput').value = url;
     document.getElementById('sbKeyInput').value = key;
     document.getElementById('settingsStatus').textContent = '';
-    document.getElementById('migrateStatus').textContent  = '';
-    updateStorageNote();
   }
 });
-
-function updateStorageNote() {
-  const memos = loadMemos();
-  const bytes = new Blob([JSON.stringify({ memos })]).size;
-  document.getElementById('storageNote').textContent =
-    `この端末には ${memos.length} 件のメモ（約 ${(bytes / 1024).toFixed(1)}KB）が保存されています。`;
-}
 
 document.getElementById('copySqlBtn').addEventListener('click', async () => {
   const btn = document.getElementById('copySqlBtn');
@@ -820,7 +786,6 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
     return;
   }
   status.textContent = `✓ 同期完了（合計 ${loadMemos().length}件 / 今回 ${result.pushedCount || 0}件を送信）`;
-  updateStorageNote();
 });
 
 document.getElementById('clearSettingsBtn').addEventListener('click', () => {
@@ -832,101 +797,6 @@ document.getElementById('clearSettingsBtn').addEventListener('click', () => {
   syncState.dirty = false;
   updateSyncBadge();
   document.getElementById('settingsStatus').textContent = '設定を削除しました';
-});
-
-/* ================================================================
-   Migration & backup
-================================================================ */
-const JSONBIN_BASE = 'https://api.jsonbin.io/v3/b';
-
-/* JSONbin.io から読み出す（移行専用。JSONbin へ書き込むことはもうしない） */
-async function fetchFromJSONBin(apiKey, binId) {
-  try {
-    const res = await fetch(`${JSONBIN_BASE}/${binId}/latest`, { headers: { 'X-Master-Key': apiKey } });
-    if (!res.ok) {
-      let msg = '';
-      try { msg = (JSON.parse(await res.text()).message) || ''; } catch { /* 無視 */ }
-      return { ok: false, message: `JSONbin.io から取得できませんでした（HTTP ${res.status}${msg ? ': ' + msg : ''}）` };
-    }
-    const rec = (await res.json()).record;
-    if (Array.isArray(rec?.memos)) return { ok: true, memos: rec.memos };
-    if (rec && typeof rec === 'object' && !Array.isArray(rec) && Object.keys(rec).length === 0) {
-      return { ok: true, memos: [] };
-    }
-    return { ok: false, message: 'Bin の中身が想定の形式（{"memos":[...]}）ではありません' };
-  } catch (err) {
-    return { ok: false, message: `JSONbin.io に接続できませんでした（${err.message || 'ネットワークエラー'}）` };
-  }
-}
-
-/* 取り込んだメモをローカルにマージして Supabase へ送る */
-async function importMemos(incoming, status, label) {
-  const before = loadMemos();
-  const merged = mergeMemos(before, incoming);
-  const added  = merged.length - before.length;
-  if (added > 0) {
-    saveMemos(merged);
-    markLocalChange();
-    await render();
-  }
-  updateStorageNote();
-
-  if (!isSyncConfigured()) {
-    status.textContent = `✓ ${label}から ${added}件を取り込みました（Supabase 未設定のため端末内のみ）`;
-    return;
-  }
-  status.textContent = `${label}から ${added}件を取り込みました。Supabase に送信中…`;
-  const result = await queueSync();
-  status.textContent = (result && result.ok)
-    ? `✓ ${label}から ${added}件を取り込み、Supabase に保存しました（合計 ${loadMemos().length}件）`
-    : `⚠ 取り込みは完了（${added}件）しましたが Supabase への保存に失敗しました：${(result && result.message) || ''}`;
-}
-
-document.getElementById('importJbBtn').addEventListener('click', async () => {
-  const status = document.getElementById('migrateStatus');
-  const apiKey = document.getElementById('apiKeyInput').value.trim() || localStorage.getItem('jb_apikey') || '';
-  const binId  = document.getElementById('binIdInput').value.trim()  || localStorage.getItem('jb_binid')  || '';
-  if (!apiKey || !binId) { status.textContent = 'JSONbin の Master Key と Bin ID を入力してください'; return; }
-
-  status.textContent = 'JSONbin.io から取得中…';
-  const res = await fetchFromJSONBin(apiKey, binId);
-  if (!res.ok) { status.textContent = `❌ ${res.message}`; return; }
-  await importMemos(res.memos, status, 'JSONbin.io');
-});
-
-document.getElementById('exportBtn').addEventListener('click', () => {
-  const memos = loadMemos();
-  const blob  = new Blob([JSON.stringify({ memos }, null, 2)], { type: 'application/json' });
-  const url   = URL.createObjectURL(blob);
-  const a     = document.createElement('a');
-  a.href = url;
-  a.download = `memos-${toDateStr(new Date())}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  document.getElementById('migrateStatus').textContent = `✓ ${memos.length}件を書き出しました`;
-});
-
-document.getElementById('importFileBtn').addEventListener('click', () => {
-  document.getElementById('importFileInput').click();
-});
-
-document.getElementById('importFileInput').addEventListener('change', async (e) => {
-  const status = document.getElementById('migrateStatus');
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  try {
-    const parsed = JSON.parse(await file.text());
-    const memos  = Array.isArray(parsed) ? parsed : parsed.memos;
-    if (!Array.isArray(memos)) throw new Error('{"memos":[...]} の形式ではありません');
-    const valid = memos.filter(m => m && m.id && typeof m.text === 'string');
-    if (valid.length === 0) throw new Error('有効なメモが含まれていません');
-    await importMemos(valid, status, 'ファイル');
-  } catch (err) {
-    status.textContent = `❌ 読み込めませんでした（${err.message}）`;
-  }
 });
 
 /* ================================================================
