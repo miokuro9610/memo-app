@@ -229,6 +229,57 @@
     .memo-entry:last-child  { padding-bottom: 0; }
     .memo-entry + .memo-entry { border-top: 1px solid var(--border); }
 
+    /* ---- sync status ---- */
+    .sync-badge {
+      display: none; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 700; letter-spacing: .04em;
+      padding: 3px 10px; border-radius: 999px;
+      border: 1.5px solid var(--mint); color: var(--ink-sub);
+      background: var(--card-bg); flex-shrink: 0;
+    }
+    .sync-badge.show { display: inline-flex; }
+    .sync-badge.error { border-color: var(--scarlet); color: var(--scarlet); }
+
+    .sync-toast {
+      position: fixed; right: 18px; bottom: 18px; z-index: 60;
+      display: none; align-items: flex-start; gap: 10px;
+      width: min(340px, calc(100vw - 36px));
+      padding: 12px 14px;
+      background: var(--card-bg);
+      border: 1.5px solid var(--border); border-left-width: 4px;
+      border-radius: 10px;
+      box-shadow: 0 4px 18px rgba(0,0,0,.10);
+      font-size: 12.5px; line-height: 1.7;
+    }
+    .sync-toast.show { display: flex; }
+    .sync-toast.saving, .sync-toast.ok { border-left-color: var(--mint); }
+    .sync-toast.error { border-left-color: var(--scarlet); }
+    .sync-toast-body { flex: 1; min-width: 0; }
+    .sync-toast-title { font-weight: 700; margin-bottom: 1px; }
+    .sync-toast.error .sync-toast-title { color: var(--scarlet); }
+    .sync-toast-detail { color: var(--ink-sub); font-size: 11.5px; word-break: break-word; white-space: pre-line; }
+    .sync-toast-actions { display: none; gap: 6px; margin-top: 9px; }
+    .sync-toast.error .sync-toast-actions { display: flex; }
+    .sync-retry-btn {
+      background: var(--scarlet); color: #fff; border: none;
+      border-radius: 6px; padding: 5px 12px;
+      font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .sync-retry-btn:disabled { opacity: .45; cursor: default; }
+    .sync-dismiss-btn {
+      background: none; border: 1.5px solid var(--border); color: var(--ink-sub);
+      border-radius: 6px; padding: 5px 10px; font-size: 11.5px; cursor: pointer;
+    }
+    .sync-dismiss-btn:hover { background: var(--border); }
+    .sync-icon { width: 11px; height: 11px; margin-top: 5px; flex-shrink: 0; border-radius: 50%; }
+    .sync-toast.saving .sync-icon {
+      border: 2px solid var(--mint); border-top-color: transparent;
+      background: none; animation: sync-spin .7s linear infinite;
+    }
+    .sync-toast.ok .sync-icon    { background: var(--mint); }
+    .sync-toast.error .sync-icon { background: var(--scarlet); }
+    @keyframes sync-spin { to { transform: rotate(360deg); } }
+
     /* ---- empty state ---- */
     .empty-state {
       grid-column: 1 / -1;
@@ -244,6 +295,7 @@
   <header>
     <span class="header-dot"></span>
     <h1>メモ</h1>
+    <span id="syncBadge" class="sync-badge"></span>
     <button class="icon-btn" id="settingsBtn" title="同期設定">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"/>
@@ -309,6 +361,19 @@
   <div id="memoGrid" class="memo-grid"></div>
 </div>
 
+<!-- Sync status toast -->
+<div id="syncToast" class="sync-toast" role="status" aria-live="polite">
+  <span class="sync-icon"></span>
+  <div class="sync-toast-body">
+    <div class="sync-toast-title" id="syncToastTitle"></div>
+    <div class="sync-toast-detail" id="syncToastDetail"></div>
+    <div class="sync-toast-actions">
+      <button class="sync-retry-btn"   id="syncRetryBtn">再試行</button>
+      <button class="sync-dismiss-btn" id="syncDismissBtn">閉じる</button>
+    </div>
+  </div>
+</div>
+
 <!-- Lightbox -->
 <div id="lightbox" class="lightbox" style="display:none">
   <div class="lightbox-backdrop" id="lightboxBackdrop"></div>
@@ -331,31 +396,190 @@ function getSettings() {
   };
 }
 
+function isSyncConfigured() {
+  const { apiKey, binId } = getSettings();
+  return Boolean(apiKey && binId);
+}
+
+/* HTTP ステータス / 例外を日本語メッセージに変換 */
+async function describeHttpError(res) {
+  let serverMsg = '';
+  try {
+    const body = await res.text();
+    if (body) {
+      try { serverMsg = JSON.parse(body).message || ''; }
+      catch { serverMsg = body.slice(0, 120); }
+    }
+  } catch { /* body 読み取り失敗は無視 */ }
+
+  const byStatus = {
+    401: 'Master Key が正しくありません',
+    403: 'このキーでは Bin にアクセスできません',
+    404: 'Bin ID が見つかりません',
+    422: '送信データが JSONbin に拒否されました',
+    429: 'JSONbin のリクエスト制限に達しました。しばらく待って再試行してください'
+  };
+  const known = byStatus[res.status] || (res.status >= 500 ? 'JSONbin 側でエラーが発生しています' : '');
+  const base = known || 'JSONbin がエラーを返しました';
+  const detail = [`HTTP ${res.status}`, serverMsg].filter(Boolean).join(': ');
+  return `${base}（${detail}）`;
+}
+
+function describeNetworkError(err) {
+  if (!navigator.onLine) return 'オフラインです。ネットワーク接続を確認してください';
+  return `JSONbin に接続できませんでした（${err && err.message ? err.message : 'ネットワークエラー'}）`;
+}
+
+let lastFetchError = '';
+
 async function fetchFromJSONBin() {
   const { apiKey, binId } = getSettings();
+  lastFetchError = '';
   if (!apiKey || !binId) return null;
   try {
     const res = await fetch(`${JSONBIN_BASE}/${binId}/latest`, {
       headers: { 'X-Master-Key': apiKey }
     });
-    if (!res.ok) throw new Error(res.status);
+    if (!res.ok) { lastFetchError = await describeHttpError(res); return null; }
     const data = await res.json();
     return Array.isArray(data.record?.memos) ? data.record.memos : [];
-  } catch { return null; }
+  } catch (err) {
+    lastFetchError = describeNetworkError(err);
+    return null;
+  }
 }
 
+/* 保存結果を { ok, skipped, message } で返す */
 async function pushToJSONBin(memos) {
   const { apiKey, binId } = getSettings();
-  if (!apiKey || !binId) return false;
+  if (!apiKey || !binId) return { ok: false, skipped: true, message: '同期は未設定です' };
   try {
     const res = await fetch(`${JSONBIN_BASE}/${binId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', 'X-Master-Key': apiKey },
       body: JSON.stringify({ memos })
     });
-    return res.ok;
-  } catch { return false; }
+    if (!res.ok) return { ok: false, skipped: false, message: await describeHttpError(res) };
+    return { ok: true, skipped: false, message: '' };
+  } catch (err) {
+    return { ok: false, skipped: false, message: describeNetworkError(err) };
+  }
 }
+
+/* ================================================================
+   Sync status (保存中 / 保存失敗の表示・未保存警告)
+================================================================ */
+const syncState = { pending: 0, failed: false, message: '' };
+
+const syncToast       = document.getElementById('syncToast');
+const syncToastTitle  = document.getElementById('syncToastTitle');
+const syncToastDetail = document.getElementById('syncToastDetail');
+const syncBadge       = document.getElementById('syncBadge');
+const syncRetryBtn    = document.getElementById('syncRetryBtn');
+let syncToastTimer = null;
+let syncRetryAction = null;
+
+function showSyncToast(kind, title, detail, retryFn) {
+  clearTimeout(syncToastTimer);
+  syncToast.className = `sync-toast show ${kind}`;
+  syncToastTitle.textContent  = title;
+  syncToastDetail.textContent = detail || '';
+  syncRetryAction = retryFn || null;
+  syncRetryBtn.style.display = syncRetryAction ? '' : 'none';
+  if (kind === 'ok') syncToastTimer = setTimeout(hideSyncToast, 2200);
+}
+function hideSyncToast() {
+  clearTimeout(syncToastTimer);
+  syncToast.className = 'sync-toast';
+}
+function updateSyncBadge() {
+  if (syncState.failed) {
+    syncBadge.className = 'sync-badge show error';
+    syncBadge.textContent = '⚠ 未保存';
+    syncBadge.title = syncState.message;
+  } else if (syncState.pending > 0) {
+    syncBadge.className = 'sync-badge show';
+    syncBadge.textContent = '保存中…';
+    syncBadge.title = 'JSONbin.io に保存しています';
+  } else {
+    syncBadge.className = 'sync-badge';
+    syncBadge.textContent = '';
+    syncBadge.title = '';
+  }
+}
+
+/* 保存はチェーンで直列化する（並行 PUT による上書き事故を防ぐ）。
+   常に localStorage の最新状態を送るので、失敗分は再試行でまとめて反映される。 */
+let syncChain = Promise.resolve();
+
+function queueSync() {
+  if (!isSyncConfigured()) return syncChain;
+  syncState.pending++;
+  updateSyncBadge();
+  showSyncToast('saving', 'JSONbin.io に保存中…', '');
+
+  syncChain = syncChain.then(async () => {
+    const result = await pushToJSONBin(loadMemos());
+    syncState.pending--;
+    if (result.ok) {
+      syncState.failed = false;
+      syncState.message = '';
+      if (syncState.pending === 0) showSyncToast('ok', '✓ JSONbin.io に保存しました', '');
+    } else if (result.skipped) {
+      // 保存中に同期設定が解除された場合：警告状態にはしない
+      hideSyncToast();
+    } else {
+      syncState.failed = true;
+      syncState.message = result.message;
+      showSyncToast('error', '保存に失敗しました',
+        `${result.message}\nメモは端末内には保存されています。再試行するか、設定を確認してください。`,
+        queueSync);
+    }
+    updateSyncBadge();
+    return result;
+  });
+  return syncChain;
+}
+
+syncRetryBtn.addEventListener('click', async () => {
+  const action = syncRetryAction;
+  if (!action) return;
+  syncRetryBtn.disabled = true;
+  syncRetryBtn.textContent = '再試行中…';
+  try { await action(); }
+  finally {
+    syncRetryBtn.disabled = false;
+    syncRetryBtn.textContent = '再試行';
+  }
+});
+
+/* 読み込み失敗の再試行（保存の再試行と違い、リモートを上書きしない） */
+async function retryLoadFromJSONBin() {
+  showSyncToast('saving', 'JSONbin.io から読み込み中…', '');
+  const remote = await fetchFromJSONBin();
+  if (remote === null) {
+    showSyncToast('error', 'JSONbin.io から読み込めませんでした',
+      `${lastFetchError || '原因不明のエラー'}\n端末内のキャッシュを表示しています。`,
+      retryLoadFromJSONBin);
+    return;
+  }
+  saveMemos(remote);
+  await render();
+  showSyncToast('ok', '✓ 読み込みました', '');
+}
+document.getElementById('syncDismissBtn').addEventListener('click', hideSyncToast);
+
+/* 未保存のまま閉じようとしたら警告 */
+window.addEventListener('beforeunload', (e) => {
+  if (syncState.pending > 0 || syncState.failed) {
+    e.preventDefault();
+    e.returnValue = '';   // 一部ブラウザ向け（表示文言はブラウザ既定）
+    return '';
+  }
+});
+
+/* オンライン復帰時に、失敗していれば自動で再試行 */
+window.addEventListener('online', () => { if (syncState.failed) queueSync(); });
 
 document.getElementById('settingsBtn').addEventListener('click', () => {
   const panel = document.getElementById('settingsPanel');
@@ -377,10 +601,26 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
   localStorage.setItem('jb_apikey', apiKey);
   localStorage.setItem('jb_binid',  binId);
   const remote = await fetchFromJSONBin();
-  if (remote === null) { status.textContent = '❌ 接続失敗。Key / ID を確認してください'; return; }
+  if (remote === null) {
+    status.textContent = `❌ ${lastFetchError || '接続失敗。Key / ID を確認してください'}`;
+    return;
+  }
   const merged = mergeMemos(remote, loadMemos());
   saveMemos(merged);
-  await pushToJSONBin(merged);
+  const pushed = await pushToJSONBin(merged);
+  if (!pushed.ok) {
+    status.textContent = `❌ ${pushed.message}`;
+    syncState.failed = true;
+    syncState.message = pushed.message;
+    updateSyncBadge();
+    showSyncToast('error', '保存に失敗しました',
+      `${pushed.message}\nメモは端末内には保存されています。`, queueSync);
+    await render();
+    return;
+  }
+  syncState.failed = false;
+  syncState.message = '';
+  updateSyncBadge();
   status.textContent = `✓ 同期完了（${merged.length}件）`;
   await render();
   document.getElementById('settingsPanel').classList.remove('open');
@@ -644,7 +884,7 @@ async function addMemo() {
   const memos = loadMemos();
   memos.push(memo);
   saveMemos(memos);
-  pushToJSONBin(memos); // fire-and-forget（設定なしの場合は何もしない）
+  queueSync(); // 保存状況はバッジ／トーストで通知（未設定なら何もしない）
 
   input.value = '';
   input.style.height = 'auto';
@@ -723,8 +963,12 @@ async function init() {
     const remote = await fetchFromJSONBin();
     if (remote !== null) {
       saveMemos(remote); // localStorage を JSONbin で上書き
+    } else {
+      // fetch 失敗時は localStorage キャッシュで表示（同期していない旨を明示）
+      showSyncToast('error', 'JSONbin.io から読み込めませんでした',
+        `${lastFetchError || '原因不明のエラー'}\n端末内のキャッシュを表示しています。`,
+        retryLoadFromJSONBin);
     }
-    // fetch 失敗時は localStorage キャッシュで表示
   }
 
   await render();
