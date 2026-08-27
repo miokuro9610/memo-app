@@ -5,7 +5,8 @@
 
 ## 技術スタック
 - HTML / CSS / JavaScript のみ（フレームワークなし）
-- データは `data/memos.json` で管理
+- 同期先は Supabase（PostgREST 経由・1メモ=1行）、端末内キャッシュは localStorage
+- スキーマ参考として `data/memos.json` を維持
 - GitHub Pages で動く構成
 
 ## カラーパレット
@@ -19,7 +20,9 @@
 
 ## ルール
 - 新機能を追加したら `README.md` も更新する
-- メモデータは必ず `data/memos.json` で管理する
+- メモデータのスキーマは `data/memos.json` を正とする
+- 同期は必ず「取得 → マージ → 不足分のみ書き込み」の順で行う。
+  ローカルの状態でリモートを全上書きしない（データ消失の原因になる）
 - GitHub Pages で動く構成を維持する（サーバーサイド処理なし）
 - `data/memos.json` のスキーマを変更する場合は既存データとの互換性を保つ
 
@@ -31,7 +34,8 @@
       "id": "一意のID（タイムスタンプ）",
       "date": "YYYY-MM-DD",
       "text": "メモ本文",
-      "createdAt": "ISO 8601形式"
+      "createdAt": "ISO 8601形式",
+      "imageIds": ["IndexedDB 上の画像ID（任意）"]
     }
   ]
 }
@@ -45,3 +49,17 @@ data/
 README.md       — 使い方
 CLAUDE.md       — このファイル
 ```
+
+## Supabase テーブル（memos）
+
+| 列 | 型 | 対応するメモのフィールド |
+|----|----|------------------------|
+| `id` | text (PK) | `id` |
+| `date` | text | `date` |
+| `text` | text | `text` |
+| `created_at` | timestamptz | `createdAt` |
+| `image_ids` | jsonb | `imageIds` |
+
+RLS を有効にし、anon ロールに select / insert / update を許可する。
+**delete は許可しない**（誤操作でのデータ消失を防ぐため）。
+セットアップ SQL は `index.html` の `SETUP_SQL` が唯一の正とし、設定パネルに表示される。

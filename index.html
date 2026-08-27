@@ -229,6 +229,32 @@
     .memo-entry:last-child  { padding-bottom: 0; }
     .memo-entry + .memo-entry { border-top: 1px solid var(--border); }
 
+    /* ---- settings: SQL block / sub section ---- */
+    .sql-block { position: relative; margin-bottom: 12px; }
+    .sql-block pre {
+      background: var(--ivory);
+      border: 1.5px solid var(--border); border-radius: 8px;
+      padding: 12px 12px 12px 14px;
+      font-size: 11px; line-height: 1.65;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--ink-sub);
+      max-height: 190px; overflow: auto; white-space: pre;
+    }
+    .sql-copy-btn { position: absolute; top: 8px; right: 8px; }
+    .sub-btn {
+      background: var(--card-bg); color: var(--ink);
+      border: 1.5px solid var(--mint); border-radius: 7px;
+      padding: 6px 12px; font-size: 11.5px; font-weight: 700;
+      cursor: pointer; transition: background .15s;
+    }
+    .sub-btn:hover { background: var(--mint); }
+    .settings-sub {
+      margin-top: 18px; padding-top: 16px;
+      border-top: 1.5px solid var(--border);
+    }
+    .settings-sub h3 { font-size: 12.5px; font-weight: 700; margin-bottom: 8px; }
+    .settings-note { font-size: 11.5px; color: var(--ink-sub); margin-top: 8px; }
+
     /* ---- sync status ---- */
     .sync-badge {
       display: none; align-items: center; gap: 5px;
@@ -305,17 +331,25 @@
   </header>
 
   <div id="settingsPanel" class="settings-panel">
-    <h2>クロスブラウザ同期（JSONbin.io）</h2>
+    <h2>クロスブラウザ同期（Supabase）</h2>
     <div class="settings-desc">
       <ol>
-        <li><a href="https://jsonbin.io" target="_blank" rel="noopener">jsonbin.io</a> で無料アカウントを作成</li>
-        <li>新しい Bin を作成（初期値: <code>{"memos":[]}</code>）</li>
-        <li>API Keys から Master Key を取得し、Bin ID と合わせて入力して保存</li>
+        <li><a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a> で無料プロジェクトを作成</li>
+        <li>左メニュー <b>SQL Editor</b> で下の SQL を実行してテーブルを作成</li>
+        <li>画面上部の <b>Connect</b> ボタン → <b>App Frameworks</b> に出る
+            <code>SUPABASE_URL</code> と <code>PUBLISHABLE_KEY</code>（旧 <code>ANON_KEY</code>）を下に入力して保存<br>
+            （Settings → API Keys / Settings → Data API からも確認できます）</li>
       </ol>
     </div>
+
+    <div class="sql-block">
+      <button class="sub-btn sql-copy-btn" id="copySqlBtn">コピー</button>
+      <pre id="setupSql"></pre>
+    </div>
+
     <div class="settings-fields">
-      <input type="password" id="apiKeyInput" placeholder="Master Key  ($2b$10$...)">
-      <input type="text"     id="binIdInput"  placeholder="Bin ID">
+      <input type="text"     id="sbUrlInput" placeholder="Project URL（https://xxxx.supabase.co）">
+      <input type="password" id="sbKeyInput" placeholder="API キー（sb_publishable_... または anon key eyJ...）">
     </div>
     <div class="settings-actions">
       <button class="add-btn" id="saveSettingsBtn">保存して同期</button>
@@ -326,6 +360,26 @@
         </svg>
       </button>
       <span id="settingsStatus" class="settings-status"></span>
+    </div>
+
+    <div class="settings-sub">
+      <h3>データ移行・バックアップ</h3>
+      <div class="settings-desc">
+        JSONbin.io に残っているメモの取り込みと、JSON ファイルでの書き出し／読み込みができます。
+        取り込みは既存のメモに<b>追加</b>する形で行われ、メモが減ることはありません。
+      </div>
+      <div class="settings-fields">
+        <input type="password" id="apiKeyInput" placeholder="JSONbin Master Key（移行元・任意）">
+        <input type="text"     id="binIdInput"  placeholder="JSONbin Bin ID（移行元・任意）">
+      </div>
+      <div class="settings-actions">
+        <button class="sub-btn" id="importJbBtn">JSONbin.io から取り込む</button>
+        <button class="sub-btn" id="exportBtn">JSON で書き出し</button>
+        <button class="sub-btn" id="importFileBtn">JSON を読み込む</button>
+        <input type="file" id="importFileInput" accept="application/json,.json" style="display:none">
+      </div>
+      <span id="migrateStatus" class="settings-status"></span>
+      <div class="settings-note" id="storageNote"></div>
     </div>
   </div>
 </div>
@@ -385,81 +439,140 @@
 
 <script>
 /* ================================================================
-   Settings & JSONbin.io sync
+   Settings & Supabase sync
+
+   JSONbin.io は 1 Bin = 1 レコードで、無料プランは 100KB 上限。
+   メモ全体を毎回 PUT する構造だったため、
+     ・上限を超えると一切保存できない
+     ・ローカルが古い／空だとリモートを丸ごと消してしまう
+   という 2 つの問題があった。
+   Supabase では「メモ 1 件 = 1 行」で upsert するため、
+   容量の制約が実質なくなり、既存の行を消すこともない。
 ================================================================ */
-const JSONBIN_BASE = 'https://api.jsonbin.io/v3/b';
+const SUPABASE_TABLE = 'memos';
+const UPSERT_CHUNK   = 200;   // 1リクエストあたりの行数
+const PAGE_SIZE      = 1000;  // 取得のページサイズ
 
 function getSettings() {
   return {
-    apiKey: localStorage.getItem('jb_apikey') || '',
-    binId:  localStorage.getItem('jb_binid')  || ''
+    url: (localStorage.getItem('sb_url') || '').trim().replace(/\/+$/, ''),
+    key: (localStorage.getItem('sb_key') || '').trim()
   };
 }
-
 function isSyncConfigured() {
-  const { apiKey, binId } = getSettings();
-  return Boolean(apiKey && binId);
+  const { url, key } = getSettings();
+  return Boolean(url && key);
+}
+function sbHeaders(extra) {
+  const { key } = getSettings();
+  const headers = { apikey: key, 'Content-Type': 'application/json' };
+  // 新しい publishable キー（sb_publishable_...）を Authorization ヘッダーに載せると
+  // JWT として解釈され "Invalid JWT" で拒否される。
+  // JWT 形式の旧 anon キー（eyJ...）のときだけ Authorization を付ける。
+  if (/^eyJ/.test(key)) headers.Authorization = `Bearer ${key}`;
+  return Object.assign(headers, extra || {});
 }
 
-/* HTTP ステータス / 例外を日本語メッセージに変換 */
+/* ---- エラーメッセージ ---- */
 async function describeHttpError(res) {
   let serverMsg = '';
   try {
     const body = await res.text();
     if (body) {
-      try { serverMsg = JSON.parse(body).message || ''; }
-      catch { serverMsg = body.slice(0, 120); }
+      try {
+        const j = JSON.parse(body);
+        serverMsg = [j.message, j.hint].filter(Boolean).join(' / ') || body.slice(0, 160);
+      } catch { serverMsg = body.slice(0, 160); }
     }
   } catch { /* body 読み取り失敗は無視 */ }
 
   const byStatus = {
-    401: 'Master Key が正しくありません',
-    403: 'このキーでは Bin にアクセスできません',
-    404: 'Bin ID が見つかりません',
-    422: '送信データが JSONbin に拒否されました',
-    429: 'JSONbin のリクエスト制限に達しました。しばらく待って再試行してください'
+    400: 'リクエストが拒否されました',
+    401: 'API キーが正しくありません（Publishable key もしくは anon key を確認してください）',
+    403: 'テーブルへのアクセスが拒否されました（RLS ポリシーを確認してください）',
+    404: `テーブル "${SUPABASE_TABLE}" が見つかりません（セットアップ SQL を実行してください）`,
+    409: 'データの競合が発生しました',
+    413: '送信データが大きすぎます'
   };
-  const known = byStatus[res.status] || (res.status >= 500 ? 'JSONbin 側でエラーが発生しています' : '');
-  const base = known || 'JSONbin がエラーを返しました';
+  const known = byStatus[res.status] || (res.status >= 500 ? 'Supabase 側でエラーが発生しています' : '');
+  const base  = known || 'Supabase がエラーを返しました';
   const detail = [`HTTP ${res.status}`, serverMsg].filter(Boolean).join(': ');
   return `${base}（${detail}）`;
 }
 
 function describeNetworkError(err) {
   if (!navigator.onLine) return 'オフラインです。ネットワーク接続を確認してください';
-  return `JSONbin に接続できませんでした（${err && err.message ? err.message : 'ネットワークエラー'}）`;
+  return `Supabase に接続できませんでした（${err && err.message ? err.message : 'ネットワークエラー'}。Project URL と CORS を確認してください）`;
 }
 
 let lastFetchError = '';
 
-async function fetchFromJSONBin() {
-  const { apiKey, binId } = getSettings();
+/* ---- 行 ⇔ メモ の変換 ---- */
+function rowToMemo(r) {
+  let createdAt;
+  try { createdAt = new Date(r.created_at).toISOString(); }
+  catch { createdAt = new Date(Number(r.id) || 0).toISOString(); }
+  return {
+    id:        String(r.id),
+    date:      r.date || '',
+    text:      r.text || '',
+    createdAt,
+    imageIds:  Array.isArray(r.image_ids) ? r.image_ids : []
+  };
+}
+function memoToRow(m) {
+  let createdAt = m.createdAt;
+  if (!createdAt) {
+    const t = Number(m.id);
+    createdAt = new Date(Number.isFinite(t) ? t : 0).toISOString();
+  }
+  return {
+    id:         String(m.id),
+    date:       m.date || createdAt.slice(0, 10),
+    text:       m.text || '',
+    created_at: createdAt,
+    image_ids:  Array.isArray(m.imageIds) ? m.imageIds : []
+  };
+}
+
+/* ---- 取得（ページング）---- */
+async function fetchFromSupabase() {
+  const { url, key } = getSettings();
   lastFetchError = '';
-  if (!apiKey || !binId) return null;
+  if (!url || !key) return null;
+
+  const all = [];
   try {
-    const res = await fetch(`${JSONBIN_BASE}/${binId}/latest`, {
-      headers: { 'X-Master-Key': apiKey }
-    });
-    if (!res.ok) { lastFetchError = await describeHttpError(res); return null; }
-    const data = await res.json();
-    return Array.isArray(data.record?.memos) ? data.record.memos : [];
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const q = `select=*&order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}`;
+      const res = await fetch(`${url}/rest/v1/${SUPABASE_TABLE}?${q}`, { headers: sbHeaders() });
+      if (!res.ok) { lastFetchError = await describeHttpError(res); return null; }
+      const rows = await res.json();
+      if (!Array.isArray(rows)) { lastFetchError = 'Supabase から想定外のレスポンスを受け取りました'; return null; }
+      all.push(...rows);
+      if (rows.length < PAGE_SIZE) break;
+    }
+    return all.map(rowToMemo);
   } catch (err) {
     lastFetchError = describeNetworkError(err);
     return null;
   }
 }
 
-/* 保存結果を { ok, skipped, message } で返す */
-async function pushToJSONBin(memos) {
-  const { apiKey, binId } = getSettings();
-  if (!apiKey || !binId) return { ok: false, skipped: true, message: '同期は未設定です' };
+/* ---- 書き込み（upsert のみ。既存行を削除することはない）---- */
+async function upsertToSupabase(memos) {
+  const { url, key } = getSettings();
+  if (!url || !key) return { ok: false, skipped: true, message: '同期は未設定です' };
+  const rows = memos.map(memoToRow);
   try {
-    const res = await fetch(`${JSONBIN_BASE}/${binId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-Master-Key': apiKey },
-      body: JSON.stringify({ memos })
-    });
-    if (!res.ok) return { ok: false, skipped: false, message: await describeHttpError(res) };
+    for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
+      const res = await fetch(`${url}/rest/v1/${SUPABASE_TABLE}`, {
+        method: 'POST',
+        headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify(rows.slice(i, i + UPSERT_CHUNK))
+      });
+      if (!res.ok) return { ok: false, skipped: false, message: await describeHttpError(res) };
+    }
     return { ok: true, skipped: false, message: '' };
   } catch (err) {
     return { ok: false, skipped: false, message: describeNetworkError(err) };
@@ -467,16 +580,24 @@ async function pushToJSONBin(memos) {
 }
 
 /* ================================================================
-   Sync status (保存中 / 保存失敗の表示・未保存警告)
+   Sync status（同期中 / 失敗の表示・未保存警告）
 ================================================================ */
-const syncState = { pending: 0, failed: false, message: '' };
+const syncState = { pending: 0, failed: false, message: '', dirty: false };
+let localChangeSeq = 0;
+
+/* ローカルにメモが増えたことを記録する（未保存判定に使う） */
+function markLocalChange() {
+  localChangeSeq++;
+  syncState.dirty = true;
+  updateSyncBadge();
+}
 
 const syncToast       = document.getElementById('syncToast');
 const syncToastTitle  = document.getElementById('syncToastTitle');
 const syncToastDetail = document.getElementById('syncToastDetail');
 const syncBadge       = document.getElementById('syncBadge');
 const syncRetryBtn    = document.getElementById('syncRetryBtn');
-let syncToastTimer = null;
+let syncToastTimer  = null;
 let syncRetryAction = null;
 
 function showSyncToast(kind, title, detail, retryFn) {
@@ -486,21 +607,21 @@ function showSyncToast(kind, title, detail, retryFn) {
   syncToastDetail.textContent = detail || '';
   syncRetryAction = retryFn || null;
   syncRetryBtn.style.display = syncRetryAction ? '' : 'none';
-  if (kind === 'ok') syncToastTimer = setTimeout(hideSyncToast, 2200);
+  if (kind === 'ok') syncToastTimer = setTimeout(hideSyncToast, 2600);
 }
 function hideSyncToast() {
   clearTimeout(syncToastTimer);
   syncToast.className = 'sync-toast';
 }
 function updateSyncBadge() {
-  if (syncState.failed) {
+  if (syncState.pending > 0) {
+    syncBadge.className = 'sync-badge show';
+    syncBadge.textContent = '同期中…';
+    syncBadge.title = 'Supabase と同期しています';
+  } else if (syncState.dirty && isSyncConfigured()) {
     syncBadge.className = 'sync-badge show error';
     syncBadge.textContent = '⚠ 未保存';
-    syncBadge.title = syncState.message;
-  } else if (syncState.pending > 0) {
-    syncBadge.className = 'sync-badge show';
-    syncBadge.textContent = '保存中…';
-    syncBadge.title = 'JSONbin.io に保存しています';
+    syncBadge.title = syncState.message || 'まだ Supabase に保存されていません';
   } else {
     syncBadge.className = 'sync-badge';
     syncBadge.textContent = '';
@@ -508,28 +629,78 @@ function updateSyncBadge() {
   }
 }
 
-/* 保存はチェーンで直列化する（並行 PUT による上書き事故を防ぐ）。
-   常に localStorage の最新状態を送るので、失敗分は再試行でまとめて反映される。 */
+/* ----------------------------------------------------------------
+   同期の中核：必ず「取得 → マージ → 足りない分だけ書き込み」の順で行う。
+   取得に失敗したときは書き込まない。
+---------------------------------------------------------------- */
+async function syncWithSupabase() {
+  if (!isSyncConfigured()) return { ok: false, skipped: true, message: '同期は未設定です' };
+
+  // 1. まず Supabase から全件取得する
+  const remote = await fetchFromSupabase();
+  if (remote === null) {
+    return {
+      ok: false, skipped: false, readFailed: true,
+      message: lastFetchError || 'Supabase から読み込めませんでした'
+    };
+  }
+
+  // 2. リモート + ローカルをマージ（id が同じなら同一メモ）
+  const local  = loadMemos();
+  const seq    = localChangeSeq;
+  const merged = mergeMemos(remote, local);
+  const pulled = merged.length - local.length;
+
+  // 3. ローカルに反映
+  const localChanged = JSON.stringify(local) !== JSON.stringify(merged);
+  if (localChanged) saveMemos(merged);
+
+  // 4. リモートに無い分だけ upsert する（削除は行わない）
+  const remoteIds = new Set(remote.map(m => String(m.id)));
+  const toUpsert  = merged.filter(m => !remoteIds.has(String(m.id)));
+  if (toUpsert.length === 0) {
+    return { ok: true, skipped: false, pushed: false, pushedCount: 0, localChanged, pulled, seq, message: '' };
+  }
+  const res = await upsertToSupabase(toUpsert);
+  return { ...res, pushed: res.ok, pushedCount: toUpsert.length, localChanged, pulled, seq };
+}
+
+/* 同期はチェーンで直列化する */
 let syncChain = Promise.resolve();
 
 function queueSync() {
   if (!isSyncConfigured()) return syncChain;
   syncState.pending++;
   updateSyncBadge();
-  showSyncToast('saving', 'JSONbin.io に保存中…', '');
+  showSyncToast('saving', 'Supabase と同期中…', '');
 
   syncChain = syncChain.then(async () => {
-    const result = await pushToJSONBin(loadMemos());
+    const result = await syncWithSupabase();
     syncState.pending--;
+
     if (result.ok) {
-      syncState.failed = false;
+      syncState.failed  = false;
       syncState.message = '';
-      if (syncState.pending === 0) showSyncToast('ok', '✓ JSONbin.io に保存しました', '');
+      // 同期開始後に追加されたメモがなければ「未保存」を解除する
+      if (result.seq === localChangeSeq) syncState.dirty = false;
+      if (result.localChanged) await render();
+      if (syncState.pending === 0) {
+        const parts = [];
+        if (result.pushedCount) parts.push(`${result.pushedCount}件を保存`);
+        if (result.pulled > 0)  parts.push(`他の端末から${result.pulled}件を取り込み`);
+        showSyncToast('ok', result.pushed ? '✓ Supabase に保存しました' : '✓ 同期済み', parts.join(' / '));
+      }
     } else if (result.skipped) {
-      // 保存中に同期設定が解除された場合：警告状態にはしない
       hideSyncToast();
+    } else if (result.readFailed) {
+      // 取得できていない = リモートの中身が分からないので書き込まない
+      syncState.failed  = true;
+      syncState.message = result.message;
+      showSyncToast('error', 'Supabase と同期できませんでした',
+        `${result.message}\n既存のメモを消さないため、保存は中止しました。メモは端末内には残っています。`,
+        queueSync);
     } else {
-      syncState.failed = true;
+      syncState.failed  = true;
       syncState.message = result.message;
       showSyncToast('error', '保存に失敗しました',
         `${result.message}\nメモは端末内には保存されています。再試行するか、設定を確認してください。`,
@@ -552,91 +723,214 @@ syncRetryBtn.addEventListener('click', async () => {
     syncRetryBtn.textContent = '再試行';
   }
 });
-
-/* 読み込み失敗の再試行（保存の再試行と違い、リモートを上書きしない） */
-async function retryLoadFromJSONBin() {
-  showSyncToast('saving', 'JSONbin.io から読み込み中…', '');
-  const remote = await fetchFromJSONBin();
-  if (remote === null) {
-    showSyncToast('error', 'JSONbin.io から読み込めませんでした',
-      `${lastFetchError || '原因不明のエラー'}\n端末内のキャッシュを表示しています。`,
-      retryLoadFromJSONBin);
-    return;
-  }
-  saveMemos(remote);
-  await render();
-  showSyncToast('ok', '✓ 読み込みました', '');
-}
 document.getElementById('syncDismissBtn').addEventListener('click', hideSyncToast);
 
 /* 未保存のまま閉じようとしたら警告 */
 window.addEventListener('beforeunload', (e) => {
-  if (syncState.pending > 0 || syncState.failed) {
+  if (syncState.pending > 0 || (syncState.dirty && isSyncConfigured())) {
     e.preventDefault();
-    e.returnValue = '';   // 一部ブラウザ向け（表示文言はブラウザ既定）
+    e.returnValue = '';   // 表示文言はブラウザ既定
     return '';
   }
 });
 
-/* オンライン復帰時に、失敗していれば自動で再試行 */
-window.addEventListener('online', () => { if (syncState.failed) queueSync(); });
+/* オンライン復帰時、未保存があれば自動で再試行 */
+window.addEventListener('online', () => {
+  if (syncState.dirty || syncState.failed) queueSync();
+});
+
+/* ================================================================
+   Settings panel
+================================================================ */
+const SETUP_SQL = `create table if not exists public.memos (
+  id         text primary key,
+  date       text not null,
+  text       text not null default '',
+  created_at timestamptz not null default now(),
+  image_ids  jsonb not null default '[]'::jsonb
+);
+
+alter table public.memos enable row level security;
+
+drop policy if exists "memos anon read"   on public.memos;
+drop policy if exists "memos anon insert" on public.memos;
+drop policy if exists "memos anon update" on public.memos;
+
+create policy "memos anon read"   on public.memos for select to anon using (true);
+create policy "memos anon insert" on public.memos for insert to anon with check (true);
+create policy "memos anon update" on public.memos for update to anon using (true) with check (true);
+
+grant select, insert, update on public.memos to anon;`;
+
+document.getElementById('setupSql').textContent = SETUP_SQL;
 
 document.getElementById('settingsBtn').addEventListener('click', () => {
   const panel = document.getElementById('settingsPanel');
   panel.classList.toggle('open');
   if (panel.classList.contains('open')) {
-    const { apiKey, binId } = getSettings();
-    document.getElementById('apiKeyInput').value = apiKey;
-    document.getElementById('binIdInput').value  = binId;
+    const { url, key } = getSettings();
+    document.getElementById('sbUrlInput').value = url;
+    document.getElementById('sbKeyInput').value = key;
     document.getElementById('settingsStatus').textContent = '';
+    document.getElementById('migrateStatus').textContent  = '';
+    updateStorageNote();
   }
+});
+
+function updateStorageNote() {
+  const memos = loadMemos();
+  const bytes = new Blob([JSON.stringify({ memos })]).size;
+  document.getElementById('storageNote').textContent =
+    `この端末には ${memos.length} 件のメモ（約 ${(bytes / 1024).toFixed(1)}KB）が保存されています。`;
+}
+
+document.getElementById('copySqlBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('copySqlBtn');
+  await copyToClipboard(SETUP_SQL);
+  btn.textContent = 'コピーしました';
+  setTimeout(() => { btn.textContent = 'コピー'; }, 1500);
 });
 
 document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
-  const apiKey = document.getElementById('apiKeyInput').value.trim();
-  const binId  = document.getElementById('binIdInput').value.trim();
+  const url    = document.getElementById('sbUrlInput').value.trim().replace(/\/+$/, '');
+  const key    = document.getElementById('sbKeyInput').value.trim();
   const status = document.getElementById('settingsStatus');
-  if (!apiKey || !binId) { status.textContent = 'Key と Bin ID を入力してください'; return; }
+
+  if (!url || !key) { status.textContent = 'Project URL と API キーを入力してください'; return; }
+  if (!/^https?:\/\//.test(url)) { status.textContent = 'Project URL は https:// から始めてください'; return; }
+
+  const prev = getSettings();
   status.textContent = '接続確認中…';
-  localStorage.setItem('jb_apikey', apiKey);
-  localStorage.setItem('jb_binid',  binId);
-  const remote = await fetchFromJSONBin();
-  if (remote === null) {
-    status.textContent = `❌ ${lastFetchError || '接続失敗。Key / ID を確認してください'}`;
+  localStorage.setItem('sb_url', url);
+  localStorage.setItem('sb_key', key);
+
+  // 接続できるか先に確かめる（失敗したら設定を元に戻す）
+  const probe = await fetchFromSupabase();
+  if (probe === null) {
+    localStorage.setItem('sb_url', prev.url);
+    localStorage.setItem('sb_key', prev.key);
+    status.textContent = `❌ ${lastFetchError || '接続失敗。URL / キー / セットアップ SQL を確認してください'}`;
     return;
   }
-  const merged = mergeMemos(remote, loadMemos());
-  saveMemos(merged);
-  const pushed = await pushToJSONBin(merged);
-  if (!pushed.ok) {
-    status.textContent = `❌ ${pushed.message}`;
-    syncState.failed = true;
-    syncState.message = pushed.message;
-    updateSyncBadge();
-    showSyncToast('error', '保存に失敗しました',
-      `${pushed.message}\nメモは端末内には保存されています。`, queueSync);
-    await render();
+
+  status.textContent = '同期中…';
+  const result = await queueSync();
+  if (!result || !result.ok) {
+    status.textContent = `❌ ${(result && result.message) || '同期に失敗しました'}`;
     return;
   }
-  syncState.failed = false;
-  syncState.message = '';
-  updateSyncBadge();
-  status.textContent = `✓ 同期完了（${merged.length}件）`;
-  await render();
-  document.getElementById('settingsPanel').classList.remove('open');
+  status.textContent = `✓ 同期完了（合計 ${loadMemos().length}件 / 今回 ${result.pushedCount || 0}件を送信）`;
+  updateStorageNote();
 });
 
 document.getElementById('clearSettingsBtn').addEventListener('click', () => {
-  if (!confirm('同期設定を削除しますか？ローカルのメモは残ります。')) return;
-  localStorage.removeItem('jb_apikey');
-  localStorage.removeItem('jb_binid');
-  document.getElementById('apiKeyInput').value = '';
-  document.getElementById('binIdInput').value  = '';
+  if (!confirm('同期設定を削除しますか？ローカルのメモと Supabase 上のデータは残ります。')) return;
+  localStorage.removeItem('sb_url');
+  localStorage.removeItem('sb_key');
+  document.getElementById('sbUrlInput').value = '';
+  document.getElementById('sbKeyInput').value = '';
+  syncState.dirty = false;
+  updateSyncBadge();
   document.getElementById('settingsStatus').textContent = '設定を削除しました';
 });
 
 /* ================================================================
-   Memo storage (localStorage + JSONbin)
+   Migration & backup
+================================================================ */
+const JSONBIN_BASE = 'https://api.jsonbin.io/v3/b';
+
+/* JSONbin.io から読み出す（移行専用。JSONbin へ書き込むことはもうしない） */
+async function fetchFromJSONBin(apiKey, binId) {
+  try {
+    const res = await fetch(`${JSONBIN_BASE}/${binId}/latest`, { headers: { 'X-Master-Key': apiKey } });
+    if (!res.ok) {
+      let msg = '';
+      try { msg = (JSON.parse(await res.text()).message) || ''; } catch { /* 無視 */ }
+      return { ok: false, message: `JSONbin.io から取得できませんでした（HTTP ${res.status}${msg ? ': ' + msg : ''}）` };
+    }
+    const rec = (await res.json()).record;
+    if (Array.isArray(rec?.memos)) return { ok: true, memos: rec.memos };
+    if (rec && typeof rec === 'object' && !Array.isArray(rec) && Object.keys(rec).length === 0) {
+      return { ok: true, memos: [] };
+    }
+    return { ok: false, message: 'Bin の中身が想定の形式（{"memos":[...]}）ではありません' };
+  } catch (err) {
+    return { ok: false, message: `JSONbin.io に接続できませんでした（${err.message || 'ネットワークエラー'}）` };
+  }
+}
+
+/* 取り込んだメモをローカルにマージして Supabase へ送る */
+async function importMemos(incoming, status, label) {
+  const before = loadMemos();
+  const merged = mergeMemos(before, incoming);
+  const added  = merged.length - before.length;
+  if (added > 0) {
+    saveMemos(merged);
+    markLocalChange();
+    await render();
+  }
+  updateStorageNote();
+
+  if (!isSyncConfigured()) {
+    status.textContent = `✓ ${label}から ${added}件を取り込みました（Supabase 未設定のため端末内のみ）`;
+    return;
+  }
+  status.textContent = `${label}から ${added}件を取り込みました。Supabase に送信中…`;
+  const result = await queueSync();
+  status.textContent = (result && result.ok)
+    ? `✓ ${label}から ${added}件を取り込み、Supabase に保存しました（合計 ${loadMemos().length}件）`
+    : `⚠ 取り込みは完了（${added}件）しましたが Supabase への保存に失敗しました：${(result && result.message) || ''}`;
+}
+
+document.getElementById('importJbBtn').addEventListener('click', async () => {
+  const status = document.getElementById('migrateStatus');
+  const apiKey = document.getElementById('apiKeyInput').value.trim() || localStorage.getItem('jb_apikey') || '';
+  const binId  = document.getElementById('binIdInput').value.trim()  || localStorage.getItem('jb_binid')  || '';
+  if (!apiKey || !binId) { status.textContent = 'JSONbin の Master Key と Bin ID を入力してください'; return; }
+
+  status.textContent = 'JSONbin.io から取得中…';
+  const res = await fetchFromJSONBin(apiKey, binId);
+  if (!res.ok) { status.textContent = `❌ ${res.message}`; return; }
+  await importMemos(res.memos, status, 'JSONbin.io');
+});
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const memos = loadMemos();
+  const blob  = new Blob([JSON.stringify({ memos }, null, 2)], { type: 'application/json' });
+  const url   = URL.createObjectURL(blob);
+  const a     = document.createElement('a');
+  a.href = url;
+  a.download = `memos-${toDateStr(new Date())}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  document.getElementById('migrateStatus').textContent = `✓ ${memos.length}件を書き出しました`;
+});
+
+document.getElementById('importFileBtn').addEventListener('click', () => {
+  document.getElementById('importFileInput').click();
+});
+
+document.getElementById('importFileInput').addEventListener('change', async (e) => {
+  const status = document.getElementById('migrateStatus');
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    const memos  = Array.isArray(parsed) ? parsed : parsed.memos;
+    if (!Array.isArray(memos)) throw new Error('{"memos":[...]} の形式ではありません');
+    const valid = memos.filter(m => m && m.id && typeof m.text === 'string');
+    if (valid.length === 0) throw new Error('有効なメモが含まれていません');
+    await importMemos(valid, status, 'ファイル');
+  } catch (err) {
+    status.textContent = `❌ 読み込めませんでした（${err.message}）`;
+  }
+});
+
+/* ================================================================
+   Memo storage (localStorage cache)
 ================================================================ */
 const STORAGE_KEY = 'memos_v1';
 
@@ -884,7 +1178,8 @@ async function addMemo() {
   const memos = loadMemos();
   memos.push(memo);
   saveMemos(memos);
-  queueSync(); // 保存状況はバッジ／トーストで通知（未設定なら何もしない）
+  markLocalChange();   // 未保存としてマークしてから同期する
+  queueSync();         // 取得 → マージ → 不足分を upsert（未設定なら何もしない）
 
   input.value = '';
   input.style.height = 'auto';
@@ -952,26 +1247,16 @@ document.getElementById('lightboxBackdrop').addEventListener('click', closeLight
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
 
 /* ================================================================
-   Init  — JSONbin configured → JSONbin が唯一の正とする
+   Init  — ローカルキャッシュを即表示 → Supabase から取得してマージ
 ================================================================ */
 async function init() {
   db = await openDB();
 
-  const { apiKey, binId } = getSettings();
-  if (apiKey && binId) {
-    // JSONbin configured: fetch first, use as source of truth
-    const remote = await fetchFromJSONBin();
-    if (remote !== null) {
-      saveMemos(remote); // localStorage を JSONbin で上書き
-    } else {
-      // fetch 失敗時は localStorage キャッシュで表示（同期していない旨を明示）
-      showSyncToast('error', 'JSONbin.io から読み込めませんでした',
-        `${lastFetchError || '原因不明のエラー'}\n端末内のキャッシュを表示しています。`,
-        retryLoadFromJSONBin);
-    }
-  }
-
+  // 1. まず端末内のメモを表示（オフラインでも即座に使える）
   await render();
+
+  // 2. Supabase から取得してマージ（不足分があれば送信される）
+  if (isSyncConfigured()) await queueSync();
 }
 
 init();
